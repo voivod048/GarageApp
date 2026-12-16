@@ -1,0 +1,805 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Гараж - Учёт</title>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+    <style>
+        :root {
+            --bg: #0f1115;
+            --bg2: #1a1d24;
+            --bg3: #242830;
+            --border: #2e333d;
+            --text: #e6e8eb;
+            --text2: #9aa0ad;
+            --accent: #5b8def;
+            --accent2: #4a7bd9;
+            --green: #3ddc84;
+            --red: #ef4444;
+            --orange: #f59e0b;
+        }
+        * { box-sizing: border-box; margin: 0; padding: 0; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            min-height: 100vh;
+        }
+        .header {
+            background: var(--bg2);
+            border-bottom: 1px solid var(--border);
+            padding: 20px 30px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+        .header h1 { font-size: 22px; font-weight: 600; }
+        .header h1 span { color: var(--accent); }
+        .nav {
+            display: flex;
+            gap: 5px;
+            background: var(--bg);
+            padding: 5px;
+            border-radius: 10px;
+        }
+        .nav-btn {
+            padding: 10px 20px;
+            background: transparent;
+            border: none;
+            color: var(--text2);
+            cursor: pointer;
+            border-radius: 7px;
+            font-size: 14px;
+            font-weight: 500;
+            transition: all 0.2s;
+        }
+        .nav-btn:hover { color: var(--text); }
+        .nav-btn.active { background: var(--accent); color: white; }
+
+        .container { max-width: 1400px; margin: 0 auto; padding: 25px; }
+        .page { display: none; }
+        .page.active { display: block; }
+
+        /* Карточки статистики */
+        .stats-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+            gap: 15px;
+            margin-bottom: 25px;
+        }
+        .stat-card {
+            background: var(--bg2);
+            border: 1px solid var(--border);
+            border-radius: 12px;
+            padding: 20px;
+        }
+        .stat-card .label { color: var(--text2); font-size: 13px; margin-bottom: 8px; }
+        .stat-card .value { font-size: 26px; font-weight: 700; }
+        .stat-card .value.green { color: var(--green); }
+        .stat-card .value.red { color: var(--red); }
+        .stat-card .value.accent { color: var(--accent); }
+
+        /* Панель управления */
+        .toolbar {
+            background: var(--bg2);
+            border: 1px solid var(--border);
+            border-radius: 12px;
+            padding: 15px 20px;
+            margin-bottom: 20px;
+            display: flex;
+            gap: 12px;
+            align-items: center;
+            flex-wrap: wrap;
+        }
+        .toolbar label { color: var(--text2); font-size: 13px; }
+        .toolbar input, .toolbar select {
+            background: var(--bg);
+            border: 1px solid var(--border);
+            color: var(--text);
+            padding: 8px 12px;
+            border-radius: 7px;
+            font-size: 14px;
+        }
+        .toolbar input:focus, .toolbar select:focus {
+            outline: none;
+            border-color: var(--accent);
+        }
+
+        /* Кнопки */
+        .btn {
+            padding: 9px 18px;
+            border: none;
+            border-radius: 7px;
+            cursor: pointer;
+            font-size: 14px;
+            font-weight: 500;
+            transition: all 0.2s;
+        }
+        .btn-primary { background: var(--accent); color: white; }
+        .btn-primary:hover { background: var(--accent2); }
+        .btn-danger { background: var(--red); color: white; }
+        .btn-danger:hover { background: #dc2626; }
+        .btn-ghost { background: transparent; color: var(--text2); border: 1px solid var(--border); }
+        .btn-ghost:hover { color: var(--text); border-color: var(--text2); }
+        .btn-sm { padding: 5px 10px; font-size: 12px; }
+
+        /* Таблица */
+        .table-wrap {
+            background: var(--bg2);
+            border: 1px solid var(--border);
+            border-radius: 12px;
+            overflow: hidden;
+        }
+        table { width: 100%; border-collapse: collapse; }
+        th {
+            background: var(--bg3);
+            text-align: left;
+            padding: 12px 15px;
+            font-size: 12px;
+            font-weight: 600;
+            color: var(--text2);
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+        }
+        td {
+            padding: 14px 15px;
+            border-top: 1px solid var(--border);
+            font-size: 14px;
+        }
+        tr:hover td { background: var(--bg3); }
+        .actions { display: flex; gap: 6px; }
+
+        /* Модальное окно */
+        .modal-overlay {
+            display: none;
+            position: fixed;
+            inset: 0;
+            background: rgba(0,0,0,0.7);
+            z-index: 100;
+            align-items: center;
+            justify-content: center;
+        }
+        .modal-overlay.active { display: flex; }
+        .modal {
+            background: var(--bg2);
+            border: 1px solid var(--border);
+            border-radius: 14px;
+            padding: 25px;
+            width: 90%;
+            max-width: 500px;
+            max-height: 90vh;
+            overflow-y: auto;
+        }
+        .modal h2 { margin-bottom: 20px; font-size: 20px; }
+        .form-group { margin-bottom: 15px; }
+        .form-group label {
+            display: block;
+            color: var(--text2);
+            font-size: 13px;
+            margin-bottom: 6px;
+        }
+        .form-group input, .form-group textarea, .form-group select {
+            width: 100%;
+            background: var(--bg);
+            border: 1px solid var(--border);
+            color: var(--text);
+            padding: 10px 12px;
+            border-radius: 7px;
+            font-size: 14px;
+            font-family: inherit;
+        }
+        .form-group input:focus, .form-group textarea:focus {
+            outline: none;
+            border-color: var(--accent);
+        }
+        .form-group textarea { resize: vertical; min-height: 80px; }
+        .modal-actions {
+            display: flex;
+            gap: 10px;
+            justify-content: flex-end;
+            margin-top: 20px;
+        }
+
+        /* Графики */
+        .charts-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(400px, 1fr));
+            gap: 20px;
+            margin-top: 20px;
+        }
+        .chart-card {
+            background: var(--bg2);
+            border: 1px solid var(--border);
+            border-radius: 12px;
+            padding: 20px;
+        }
+        .chart-card h3 { margin-bottom: 15px; font-size: 16px; }
+
+        .empty {
+            text-align: center;
+            padding: 40px;
+            color: var(--text2);
+        }
+    </style>
+</head>
+<body>
+
+<div class="header">
+    <h1>🔧 <span>Гараж</span> — Учёт работ</h1>
+    <div class="nav">
+        <button class="nav-btn active" data-page="dashboard">Обзор</button>
+        <button class="nav-btn" data-page="repairs">Ремонты</button>
+        <button class="nav-btn" data-page="expenses">Расходники</button>
+        <button class="nav-btn" data-page="stats">Статистика</button>
+    </div>
+</div>
+
+<div class="container">
+
+    <!-- ОБЗОР -->
+    <div class="page active" id="page-dashboard">
+        <div class="stats-grid">
+            <div class="stat-card">
+                <div class="label">Машин за всё время</div>
+                <div class="value accent" id="dash-total-cars">0</div>
+            </div>
+            <div class="stat-card">
+                <div class="label">Грязная прибыль</div>
+                <div class="value green" id="dash-income">0 ₽</div>
+            </div>
+            <div class="stat-card">
+                <div class="label">Расходы на расходники</div>
+                <div class="value red" id="dash-expenses">0 ₽</div>
+            </div>
+            <div class="stat-card">
+                <div class="label">Чистая прибыль</div>
+                <div class="value" id="dash-profit">0 ₽</div>
+            </div>
+        </div>
+
+        <div class="charts-grid">
+            <div class="chart-card">
+                <h3>Доходы по месяцам</h3>
+                <canvas id="chart-months"></canvas>
+            </div>
+            <div class="chart-card">
+                <h3>Топ машин по доходу</h3>
+                <canvas id="chart-cars"></canvas>
+            </div>
+        </div>
+    </div>
+
+    <!-- РЕМОНТЫ -->
+    <div class="page" id="page-repairs">
+        <div class="toolbar">
+            <button class="btn btn-primary" onclick="openRepairModal()">+ Добавить ремонт</button>
+            <div style="margin-left:auto; display:flex; gap:10px; align-items:center;">
+                <label>Период:</label>
+                <input type="date" id="filter-rep-start">
+                <label>—</label>
+                <input type="date" id="filter-rep-end">
+                <button class="btn btn-ghost" onclick="loadRepairs()">Применить</button>
+                <button class="btn btn-ghost" onclick="clearRepFilter()">Сброс</button>
+            </div>
+        </div>
+        <div class="table-wrap">
+            <table>
+                <thead>
+                    <tr>
+                        <th>Дата</th>
+                        <th>Машина</th>
+                        <th>Работы</th>
+                        <th>Сумма</th>
+                        <th></th>
+                    </tr>
+                </thead>
+                <tbody id="repairs-tbody"></tbody>
+            </table>
+        </div>
+    </div>
+
+    <!-- РАСХОДНИКИ -->
+    <div class="page" id="page-expenses">
+        <div class="toolbar">
+            <button class="btn btn-primary" onclick="openExpenseModal()">+ Добавить расход</button>
+            <div style="margin-left:auto; display:flex; gap:10px; align-items:center;">
+                <label>Период:</label>
+                <input type="date" id="filter-exp-start">
+                <label>—</label>
+                <input type="date" id="filter-exp-end">
+                <button class="btn btn-ghost" onclick="loadExpenses()">Применить</button>
+                <button class="btn btn-ghost" onclick="clearExpFilter()">Сброс</button>
+            </div>
+        </div>
+        <div class="table-wrap">
+            <table>
+                <thead>
+                    <tr>
+                        <th>Дата</th>
+                        <th>Название</th>
+                        <th>Машина</th>
+                        <th>Сумма</th>
+                        <th></th>
+                    </tr>
+                </thead>
+                <tbody id="expenses-tbody"></tbody>
+            </table>
+        </div>
+    </div>
+
+    <!-- СТАТИСТИКА -->
+    <div class="page" id="page-stats">
+        <div class="toolbar">
+            <label>Период:</label>
+            <input type="date" id="stat-start">
+            <label>—</label>
+            <input type="date" id="stat-end">
+            <button class="btn btn-primary" onclick="loadStats()">Рассчитать</button>
+            <button class="btn btn-ghost" onclick="clearStatFilter()">Сброс</button>
+        </div>
+
+        <div class="stats-grid">
+            <div class="stat-card">
+                <div class="label">Машин сделано</div>
+                <div class="value accent" id="stat-cars">0</div>
+            </div>
+            <div class="stat-card">
+                <div class="label">Грязная прибыль</div>
+                <div class="value green" id="stat-income">0 ₽</div>
+            </div>
+            <div class="stat-card">
+                <div class="label">Расходы</div>
+                <div class="value red" id="stat-expenses">0 ₽</div>
+            </div>
+            <div class="stat-card">
+                <div class="label">Чистая прибыль</div>
+                <div class="value" id="stat-profit">0 ₽</div>
+            </div>
+            <div class="stat-card">
+                <div class="label">Самая прибыльная машина</div>
+                <div class="value green" id="stat-best" style="font-size:18px;">—</div>
+            </div>
+            <div class="stat-card">
+                <div class="label">Самая затратная машина</div>
+                <div class="value red" id="stat-worst" style="font-size:18px;">—</div>
+            </div>
+        </div>
+
+        <div class="charts-grid">
+            <div class="chart-card">
+                <h3>Доходы vs Расходы по месяцам</h3>
+                <canvas id="chart-compare"></canvas>
+            </div>
+            <div class="chart-card">
+                <h3>Расходы по машинам</h3>
+                <canvas id="chart-exp-cars"></canvas>
+            </div>
+        </div>
+    </div>
+
+</div>
+
+<!-- МОДАЛКА РЕМОНТА -->
+<div class="modal-overlay" id="repair-modal">
+    <div class="modal">
+        <h2 id="repair-modal-title">Новый ремонт</h2>
+        <input type="hidden" id="repair-id">
+        <div class="form-group">
+            <label>Машина</label>
+            <input type="text" id="repair-car" placeholder="ВАЗ 2109">
+        </div>
+        <div class="form-group">
+            <label>Что делали</label>
+            <textarea id="repair-work" placeholder="Сварка порогов, замена масла..."></textarea>
+        </div>
+        <div class="form-group">
+            <label>Сумма (руб)</label>
+            <input type="number" id="repair-income" placeholder="500">
+        </div>
+        <div class="form-group">
+            <label>Дата</label>
+            <input type="date" id="repair-date">
+        </div>
+        <div class="modal-actions">
+            <button class="btn btn-ghost" onclick="closeModal('repair-modal')">Отмена</button>
+            <button class="btn btn-primary" onclick="saveRepair()">Сохранить</button>
+        </div>
+    </div>
+</div>
+
+<!-- МОДАЛКА РАСХОДА -->
+<div class="modal-overlay" id="expense-modal">
+    <div class="modal">
+        <h2 id="expense-modal-title">Новый расход</h2>
+        <input type="hidden" id="expense-id">
+        <div class="form-group">
+            <label>Название</label>
+            <input type="text" id="expense-item" placeholder="Круг режущий">
+        </div>
+        <div class="form-group">
+            <label>Машина (если привязано)</label>
+            <input type="text" id="expense-car" placeholder="Оставьте пустым, если общий">
+        </div>
+        <div class="form-group">
+            <label>Сумма (руб)</label>
+            <input type="number" id="expense-cost" placeholder="300">
+        </div>
+        <div class="form-group">
+            <label>Дата</label>
+            <input type="date" id="expense-date">
+        </div>
+        <div class="modal-actions">
+            <button class="btn btn-ghost" onclick="closeModal('expense-modal')">Отмена</button>
+            <button class="btn btn-primary" onclick="saveExpense()">Сохранить</button>
+        </div>
+    </div>
+</div>
+
+<script>
+    // ===== НАСТРОЙКИ SUPABASE =====
+    const SUPABASE_URL = 'https://kopjqyqvnyckkqobhrnwm.supabase.co';
+    const SUPABASE_KEY = 'sb_publishable_OyY94h9qG0Gr6NJmglj4IA_UyUSCPgQ';
+    // ==============================
+
+    const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+    let charts = {};
+
+    // ===== НАВИГАЦИЯ =====
+    document.querySelectorAll('.nav-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+            document.querySelectorAll('.nav-btn').forEach(b => b.classList.remove('active'));
+            document.querySelectorAll('.page').forEach(p => p.classList.remove('active'));
+            btn.classList.add('active');
+            document.getElementById('page-' + btn.dataset.page).classList.add('active');
+            if (btn.dataset.page === 'dashboard') loadDashboard();
+            if (btn.dataset.page === 'repairs') loadRepairs();
+            if (btn.dataset.page === 'expenses') loadExpenses();
+            if (btn.dataset.page === 'stats') loadStats();
+        });
+    });
+
+    // ===== МОДАЛКИ =====
+    function openModal(id) { document.getElementById(id).classList.add('active'); }
+    function closeModal(id) { document.getElementById(id).classList.remove('active'); }
+
+    function openRepairModal(id = null) {
+        document.getElementById('repair-modal-title').textContent = id ? 'Редактировать ремонт' : 'Новый ремонт';
+        document.getElementById('repair-id').value = id || '';
+        if (!id) {
+            document.getElementById('repair-car').value = '';
+            document.getElementById('repair-work').value = '';
+            document.getElementById('repair-income').value = '';
+            document.getElementById('repair-date').value = new Date().toISOString().split('T')[0];
+        }
+        openModal('repair-modal');
+    }
+
+    async function editRepair(id) {
+        const { data } = await sb.from('repairs').select('*').eq('id', id).single();
+        if (!data) return;
+        document.getElementById('repair-id').value = data.id;
+        document.getElementById('repair-car').value = data.car_name;
+        document.getElementById('repair-work').value = data.work_description || '';
+        document.getElementById('repair-income').value = data.income;
+        document.getElementById('repair-date').value = data.created_at.split('T')[0];
+        document.getElementById('repair-modal-title').textContent = 'Редактировать ремонт';
+        openModal('repair-modal');
+    }
+
+    async function saveRepair() {
+        const id = document.getElementById('repair-id').value;
+        const car = document.getElementById('repair-car').value.trim();
+        const work = document.getElementById('repair-work').value.trim();
+        const income = document.getElementById('repair-income').value;
+        const date = document.getElementById('repair-date').value;
+        if (!car) return alert('Укажите машину');
+
+        const payload = {
+            car_name: car,
+            work_description: work,
+            income: Number(income) || 0,
+            created_at: date ? new Date(date).toISOString() : new Date().toISOString()
+        };
+
+        let error;
+        if (id) {
+            ({ error } = await sb.from('repairs').update(payload).eq('id', id));
+        } else {
+            ({ error } = await sb.from('repairs').insert(payload));
+        }
+        if (error) { alert('Ошибка: ' + error.message); return; }
+        closeModal('repair-modal');
+        loadRepairs();
+    }
+
+    async function deleteRepair(id) {
+        if (!confirm('Удалить запись?')) return;
+        const { error } = await sb.from('repairs').delete().eq('id', id);
+        if (error) alert('Ошибка: ' + error.message);
+        else loadRepairs();
+    }
+
+    function openExpenseModal(id = null) {
+        document.getElementById('expense-modal-title').textContent = id ? 'Редактировать расход' : 'Новый расход';
+        document.getElementById('expense-id').value = id || '';
+        if (!id) {
+            document.getElementById('expense-item').value = '';
+            document.getElementById('expense-car').value = '';
+            document.getElementById('expense-cost').value = '';
+            document.getElementById('expense-date').value = new Date().toISOString().split('T')[0];
+        }
+        openModal('expense-modal');
+    }
+
+    async function editExpense(id) {
+        const { data } = await sb.from('expenses').select('*').eq('id', id).single();
+        if (!data) return;
+        document.getElementById('expense-id').value = data.id;
+        document.getElementById('expense-item').value = data.item_name;
+        document.getElementById('expense-car').value = data.car_name || '';
+        document.getElementById('expense-cost').value = data.cost;
+        document.getElementById('expense-date').value = data.created_at.split('T')[0];
+        document.getElementById('expense-modal-title').textContent = 'Редактировать расход';
+        openModal('expense-modal');
+    }
+
+    async function saveExpense() {
+        const id = document.getElementById('expense-id').value;
+        const item = document.getElementById('expense-item').value.trim();
+        const car = document.getElementById('expense-car').value.trim();
+        const cost = document.getElementById('expense-cost').value;
+        const date = document.getElementById('expense-date').value;
+        if (!item) return alert('Укажите название');
+
+        const payload = {
+            item_name: item,
+            car_name: car || null,
+            cost: Number(cost) || 0,
+            created_at: date ? new Date(date).toISOString() : new Date().toISOString()
+        };
+
+        let error;
+        if (id) {
+            ({ error } = await sb.from('expenses').update(payload).eq('id', id));
+        } else {
+            ({ error } = await sb.from('expenses').insert(payload));
+        }
+        if (error) { alert('Ошибка: ' + error.message); return; }
+        closeModal('expense-modal');
+        loadExpenses();
+    }
+
+    async function deleteExpense(id) {
+        if (!confirm('Удалить запись?')) return;
+        const { error } = await sb.from('expenses').delete().eq('id', id);
+        if (error) alert('Ошибка: ' + error.message);
+        else loadExpenses();
+    }
+
+    // ===== РЕМОНТЫ =====
+    async function loadRepairs() {
+        let q = sb.from('repairs').select('*').order('created_at', { ascending: false });
+        const start = document.getElementById('filter-rep-start').value;
+        const end = document.getElementById('filter-rep-end').value;
+        if (start) q = q.gte('created_at', new Date(start).toISOString());
+        if (end) q = q.lte('created_at', new Date(end + 'T23:59:59').toISOString());
+
+        const { data, error } = await q;
+        if (error) { alert('Ошибка: ' + error.message); return; }
+
+        const tbody = document.getElementById('repairs-tbody');
+        if (!data.length) {
+            tbody.innerHTML = '<tr><td colspan="5" class="empty">Нет записей</td></tr>';
+            return;
+        }
+        tbody.innerHTML = data.map(r => `
+            <tr>
+                <td>${new Date(r.created_at).toLocaleDateString('ru-RU')}</td>
+                <td><b>${r.car_name}</b></td>
+                <td>${r.work_description || '—'}</td>
+                <td style="color:var(--green); font-weight:600;">${Number(r.income).toLocaleString('ru-RU')} ₽</td>
+                <td class="actions">
+                    <button class="btn btn-ghost btn-sm" onclick="editRepair(${r.id})">✏️</button>
+                    <button class="btn btn-danger btn-sm" onclick="deleteRepair(${r.id})">🗑</button>
+                </td>
+            </tr>
+        `).join('');
+    }
+
+    function clearRepFilter() {
+        document.getElementById('filter-rep-start').value = '';
+        document.getElementById('filter-rep-end').value = '';
+        loadRepairs();
+    }
+
+    // ===== РАСХОДНИКИ =====
+    async function loadExpenses() {
+        let q = sb.from('expenses').select('*').order('created_at', { ascending: false });
+        const start = document.getElementById('filter-exp-start').value;
+        const end = document.getElementById('filter-exp-end').value;
+        if (start) q = q.gte('created_at', new Date(start).toISOString());
+        if (end) q = q.lte('created_at', new Date(end + 'T23:59:59').toISOString());
+
+        const { data, error } = await q;
+        if (error) { alert('Ошибка: ' + error.message); return; }
+
+        const tbody = document.getElementById('expenses-tbody');
+        if (!data.length) {
+            tbody.innerHTML = '<tr><td colspan="5" class="empty">Нет записей</td></tr>';
+            return;
+        }
+        tbody.innerHTML = data.map(e => `
+            <tr>
+                <td>${new Date(e.created_at).toLocaleDateString('ru-RU')}</td>
+                <td><b>${e.item_name}</b></td>
+                <td>${e.car_name || '—'}</td>
+                <td style="color:var(--red); font-weight:600;">${Number(e.cost).toLocaleString('ru-RU')} ₽</td>
+                <td class="actions">
+                    <button class="btn btn-ghost btn-sm" onclick="editExpense(${e.id})">✏️</button>
+                    <button class="btn btn-danger btn-sm" onclick="deleteExpense(${e.id})">🗑</button>
+                </td>
+            </tr>
+        `).join('');
+    }
+
+    function clearExpFilter() {
+        document.getElementById('filter-exp-start').value = '';
+        document.getElementById('filter-exp-end').value = '';
+        loadExpenses();
+    }
+
+    // ===== СТАТИСТИКА =====
+    async function loadStats() {
+        let qRep = sb.from('repairs').select('*');
+        let qExp = sb.from('expenses').select('*');
+        const start = document.getElementById('stat-start').value;
+        const end = document.getElementById('stat-end').value;
+        if (start) {
+            qRep = qRep.gte('created_at', new Date(start).toISOString());
+            qExp = qExp.gte('created_at', new Date(start).toISOString());
+        }
+        if (end) {
+            qRep = qRep.lte('created_at', new Date(end + 'T23:59:59').toISOString());
+            qExp = qExp.lte('created_at', new Date(end + 'T23:59:59').toISOString());
+        }
+
+        const [{ data: repairs }, { data: expenses }] = await Promise.all([qRep, qExp]);
+
+        let totalIncome = 0, totalExpense = 0;
+        const carIncome = {}, carExpense = {};
+        const monthData = {};
+
+        repairs.forEach(r => {
+            totalIncome += Number(r.income);
+            carIncome[r.car_name] = (carIncome[r.car_name] || 0) + Number(r.income);
+            const m = r.created_at.slice(0, 7);
+            monthData[m] = monthData[m] || { income: 0, expense: 0 };
+            monthData[m].income += Number(r.income);
+        });
+        expenses.forEach(e => {
+            totalExpense += Number(e.cost);
+            if (e.car_name) carExpense[e.car_name] = (carExpense[e.car_name] || 0) + Number(e.cost);
+            const m = e.created_at.slice(0, 7);
+            monthData[m] = monthData[m] || { income: 0, expense: 0 };
+            monthData[m].expense += Number(e.cost);
+        });
+
+        document.getElementById('stat-cars').textContent = repairs.length;
+        document.getElementById('stat-income').textContent = totalIncome.toLocaleString('ru-RU') + ' ₽';
+        document.getElementById('stat-expenses').textContent = totalExpense.toLocaleString('ru-RU') + ' ₽';
+        document.getElementById('stat-profit').textContent = (totalIncome - totalExpense).toLocaleString('ru-RU') + ' ₽';
+
+        const best = Object.keys(carIncome).length
+            ? Object.keys(carIncome).reduce((a, b) => carIncome[a] > carIncome[b] ? a : b) + ` (${carIncome[Object.keys(carIncome).reduce((a, b) => carIncome[a] > carIncome[b] ? a : b)]} ₽)`
+            : '—';
+        const worst = Object.keys(carExpense).length
+            ? Object.keys(carExpense).reduce((a, b) => carExpense[a] > carExpense[b] ? a : b) + ` (${carExpense[Object.keys(carExpense).reduce((a, b) => carExpense[a] > carExpense[b] ? a : b)]} ₽)`
+            : '—';
+        document.getElementById('stat-best').textContent = best;
+        document.getElementById('stat-worst').textContent = worst;
+
+        // График сравнения
+        const months = Object.keys(monthData).sort();
+        renderChart('chart-compare', 'bar', {
+            labels: months,
+            datasets: [
+                { label: 'Доходы', data: months.map(m => monthData[m].income), backgroundColor: '#3ddc84' },
+                { label: 'Расходы', data: months.map(m => monthData[m].expense), backgroundColor: '#ef4444' }
+            ]
+        });
+
+        // Расходы по машинам
+        renderChart('chart-exp-cars', 'doughnut', {
+            labels: Object.keys(carExpense),
+            datasets: [{
+                data: Object.values(carExpense),
+                backgroundColor: ['#5b8def', '#3ddc84', '#f59e0b', '#ef4444', '#a855f7', '#ec4899']
+            }]
+        });
+    }
+
+    function clearStatFilter() {
+        document.getElementById('stat-start').value = '';
+        document.getElementById('stat-end').value = '';
+        loadStats();
+    }
+
+    // ===== ОБЗОР =====
+    async function loadDashboard() {
+        const [{ data: repairs }, { data: expenses }] = await Promise.all([
+            sb.from('repairs').select('*'),
+            sb.from('expenses').select('*')
+        ]);
+
+        let totalIncome = 0, totalExpense = 0;
+        const carIncome = {};
+        const monthData = {};
+
+        repairs.forEach(r => {
+            totalIncome += Number(r.income);
+            carIncome[r.car_name] = (carIncome[r.car_name] || 0) + Number(r.income);
+            const m = r.created_at.slice(0, 7);
+            monthData[m] = monthData[m] || 0;
+            monthData[m] += Number(r.income);
+        });
+        expenses.forEach(e => {
+            totalExpense += Number(e.cost);
+        });
+
+        document.getElementById('dash-total-cars').textContent = repairs.length;
+        document.getElementById('dash-income').textContent = totalIncome.toLocaleString('ru-RU') + ' ₽';
+        document.getElementById('dash-expenses').textContent = totalExpense.toLocaleString('ru-RU') + ' ₽';
+        document.getElementById('dash-profit').textContent = (totalIncome - totalExpense).toLocaleString('ru-RU') + ' ₽';
+
+        const months = Object.keys(monthData).sort();
+        renderChart('chart-months', 'line', {
+            labels: months,
+            datasets: [{
+                label: 'Доход',
+                data: months.map(m => monthData[m]),
+                borderColor: '#5b8def',
+                backgroundColor: 'rgba(91,141,239,0.2)',
+                fill: true,
+                tension: 0.4
+            }]
+        });
+
+        const topCars = Object.entries(carIncome)
+            .sort((a, b) => b[1] - a[1])
+            .slice(0, 5);
+        renderChart('chart-cars', 'bar', {
+            labels: topCars.map(c => c[0]),
+            datasets: [{
+                label: 'Доход',
+                data: topCars.map(c => c[1]),
+                backgroundColor: '#5b8def'
+            }]
+        });
+    }
+
+    // ===== УТИЛИТА ГРАФИКОВ =====
+    function renderChart(id, type, data) {
+        if (charts[id]) charts[id].destroy();
+        const ctx = document.getElementById(id).getContext('2d');
+        charts[id] = new Chart(ctx, {
+            type,
+            data,
+            options: {
+                responsive: true,
+                plugins: { legend: { labels: { color: '#e6e8eb' } } },
+                scales: {
+                    x: { ticks: { color: '#9aa0ad' }, grid: { color: '#2e333d' } },
+                    y: { ticks: { color: '#9aa0ad' }, grid: { color: '#2e333d' } }
+                }
+            }
+        });
+    }
+
+    // Загрузка при старте
+    loadDashboard();
+</script>
+
+</body>
+</html>
